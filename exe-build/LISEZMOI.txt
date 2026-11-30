@@ -1,0 +1,25 @@
+LUNATIK - demos de l'oral (version Windows, pas besoin d'installer Python)
+
+Double-cliquer sur le .exe de la demo :
+  general.exe        tableau de bord complet (relit data_flight_2.csv)
+  detect-apo.exe     demo 3 : detection d'apogee (meme apogee.py que la fusee)
+  fuasse-apogee.exe  fausses apogees (carte B, fil rouge)
+  derive-biais.exe   derive du biais (carte B, journaux dans le dossier journaux)
+  bruit-baro.exe     experience "ne respirez plus"
+  angle-cale.exe     angle de la cale
+  chute-libre.exe    chute libre / accelerometre
+  sido.exe           derive de l'accelerometre (script de Sido)
+  simu.exe           20 000 vols simules (fenetre texte)
+  cartes.exe         affiche les numeros de serie des cartes branchees
+
+Ne pas sortir un .exe du dossier : il a besoin du dossier _internal.
+
+Deux cartes branchees en meme temps : lancer cartes.exe, puis recopier les
+numeros dans cartes.txt (A= carte des demos, B= carte du fil rouge).
+
+Forcer un port : creer un raccourci du .exe et ajouter le port a la fin de la
+cible, par exemple :  ...\detect-apo.exe COM5
+
+Au premier lancement, Windows peut afficher "Windows a protege votre
+ordinateur" : cliquer sur "Informations complementaires" puis "Executer quand
+meme". Le premier lancement est aussi plus lent (quelques secondes).

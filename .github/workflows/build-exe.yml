@@ -1,0 +1,75 @@
+name: build-exe
+
+on:
+  push:
+    branches: [build-exe]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer les dependances
+        run: pip install pyinstaller pyserial matplotlib numpy
+
+      - name: Compiler les demos
+        working-directory: exe-build
+        run: pyinstaller --noconfirm demos.spec
+
+      - name: Ajouter les fichiers a cote des exe
+        working-directory: exe-build
+        shell: pwsh
+        run: |
+          $d = "dist/demos-LUNATIK"
+          Copy-Item data_flight_2.csv, cartes.txt, LISEZMOI.txt $d
+          New-Item -ItemType Directory "$d/journaux" -Force | Out-Null
+
+      - name: Test de lancement de chaque exe
+        working-directory: exe-build/dist/demos-LUNATIK
+        shell: pwsh
+        run: |
+          $r = @()
+          $sortie = "" | .\simu.exe 2>&1 | Out-String
+          $r += "simu.exe (code $LASTEXITCODE):"
+          $r += $sortie
+          $sortie = "" | .\cartes.exe 2>&1 | Out-String
+          $r += "cartes.exe (code $LASTEXITCODE):"
+          $r += $sortie
+          foreach ($n in "general","detect-apo","fuasse-apogee","derive-biais","bruit-baro","angle-cale","chute-libre","sido") {
+            $p = Start-Process -FilePath ".\$n.exe" -PassThru
+            Start-Sleep -Seconds 12
+            $p.Refresh()
+            if ($p.HasExited) {
+              $r += "$n.exe : FERME tout seul (code $($p.ExitCode))"
+            } else {
+              $r += "$n.exe : tourne, fenetre = '$($p.MainWindowTitle)'"
+              Stop-Process -Id $p.Id -Force
+            }
+          }
+          $r | Out-File -Encoding utf8 ..\..\rapport-test.txt
+          Get-Content ..\..\rapport-test.txt
+
+      - name: Zipper
+        working-directory: exe-build
+        shell: pwsh
+        run: Compress-Archive -Path dist/demos-LUNATIK -DestinationPath demos-LUNATIK.zip -Force
+
+      - name: Publier
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: demos-exe
+          name: Demos LUNATIK (Windows)
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          files: |
+            exe-build/demos-LUNATIK.zip
+            exe-build/rapport-test.txt
