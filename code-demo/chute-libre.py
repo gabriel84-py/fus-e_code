@@ -14,6 +14,8 @@
 #                python chute_libre.py COM5     (Windows, port impose)
 # Touches      : Espace = PAUSE : tout s'arrete (lecture, detection, minuterie),
 #                         l'ecran reste tel quel ; Espace encore = reprise du direct
+#                R = RECALAGE de la carte (biais, zero du barometre, Kalman),
+#                    sans la debrancher ; la courbe repart de zero
 #                F11 = plein ecran oui/non, Echap = quitter
 
 import math
@@ -56,6 +58,9 @@ t_fin = 0.0              # impact (temps carte)
 t_fin_affichage = None   # fin de la fenetre figee (temps carte)
 fige_jusqua = 0.0        # heure du PC a laquelle on relance le direct
 resultat = ""
+attente_recal = 0.0      # heure (PC) jusqu'a laquelle on attend la reponse "#RECAL"
+message_recal = ""
+t_message_recal = 0.0
 
 
 def virgule(x, n):
@@ -99,9 +104,24 @@ def chute_terminee():
                 f"hauteur 1/2 g t² = {virgule(100 * hauteur, 0)} cm")
 
 
+def annoncer(texte):
+    global message_recal, t_message_recal
+    message_recal = texte
+    t_message_recal = time.monotonic()
+
+
 def traiter_ligne(ligne):
     """Ajoute une mesure et fait avancer la detection de chute."""
-    global etat, compteur, t_debut, t_fin, t_fin_affichage, fige_jusqua
+    global etat, compteur, t_debut, t_fin, t_fin_affichage, fige_jusqua, attente_recal
+    reponse = cartes.reponse_recalage(ligne)
+    if reponse is not None:
+        attente_recal = 0.0
+        mesures.clear()
+        relancer()
+        annoncer(reponse)
+        return
+    if time.monotonic() < attente_recal:
+        return                      # mesures d'avant le recalage : ignorees
     champs = ligne.strip().split(",")
     if len(champs) != NB_COLONNES:
         return
@@ -177,6 +197,20 @@ def relancer():
     etat = "direct"
     compteur = 0
     resultat = ""
+
+
+def touche_r(_evenement=None):
+    """R : recalage complet de la carte, puis la courbe repart de zero."""
+    global attente_recal
+    if pause:
+        basculer_pause()            # R pendant la pause : on reprend le direct
+    if port_serie is None or not cartes.envoyer(port_serie, "r"):
+        annoncer("Carte non connectée : recalage impossible")
+        return
+    attente_recal = time.monotonic() + cartes.ATTENTE_RECAL_S
+    mesures.clear()
+    relancer()
+    annoncer(cartes.MESSAGE_RECAL_EN_COURS)
 
 
 def basculer_pause(_evenement=None):
@@ -285,9 +319,11 @@ def dessiner():
         bilan.config(text="")
     else:
         titre.config(text="Ce que lit l'accéléromètre, en direct")
-        bilan.config(text="Lâchez la carte au-dessus d'un coussin     (Espace : pause)")
+        bilan.config(text="Lâchez la carte au-dessus d'un coussin     (Espace : pause, R : recalage)")
 
-    if port_serie is None:
+    if message_recal and time.monotonic() - t_message_recal < 6.0:
+        message_etat.config(text=message_recal)
+    else:
         message_etat.config(text=cartes.message)
     fenetre.after(40, dessiner)
 
@@ -304,6 +340,8 @@ fenetre.attributes("-fullscreen", True)
 fenetre.bind("<F11>", basculer_plein_ecran)
 fenetre.bind("<Escape>", lambda e: fenetre.destroy())
 fenetre.bind("<space>", basculer_pause)
+fenetre.bind("<r>", touche_r)
+fenetre.bind("<R>", touche_r)
 
 h = fenetre.winfo_screenheight()
 petit = ("Helvetica", h // 45)

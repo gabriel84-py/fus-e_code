@@ -23,7 +23,9 @@
 # Lancement    : python general.py                 (carte A par defaut)
 #                python general.py COM5            (port impose)
 #                python general.py vol.csv         (ouvre ce journal de vol)
-# Touches      : F11 = plein ecran oui/non, Echap = quitter le plein ecran
+# Touches      : R = recalage de la carte sans la debrancher (meme effet que
+#                    le bouton "Recalage" : biais, zero du barometre, Kalman)
+#                F11 = plein ecran oui/non, Echap = quitter le plein ecran
 #
 # Attention : un seul programme a la fois par carte. Si une demo utilise
 # deja la carte A, general.py ne pourra pas l'ouvrir (et inversement).
@@ -448,6 +450,8 @@ class Application:
         self.f.bind("<F11>", lambda e: self.f.attributes(
             "-fullscreen", not self.f.attributes("-fullscreen")))
         self.f.bind("<Escape>", lambda e: self.f.attributes("-fullscreen", False))
+        self.f.bind("<r>", lambda e: self.recaler())
+        self.f.bind("<R>", lambda e: self.recaler())
 
         h = self.f.winfo_screenheight()
         self.police = ("Helvetica", max(11, h // 70))
@@ -782,6 +786,9 @@ class Application:
             self.memoriser_os()             # garde le bruit de l'ancien reglage
             self.os_carte = int(mots[1])
             self.raz_bruit()
+        elif cartes.recalage_reussi(ligne):
+            self.mesures.clear()            # les courbes repartent du nouveau zero
+            self.raz_bruit()
         elif ligne.startswith("#GPS") and len(mots) > 1:
             self.gps_carte = mots[1] == "on"
         elif ligne.startswith("#ETAT"):
@@ -802,6 +809,10 @@ class Application:
             self.texte_reponse.config(text=f"Commande envoyée : {texte}   (en attente "
                                            "de la réponse... une carte avec l'ancien "
                                            "code.py ne répond pas)")
+
+    def recaler(self):
+        """Touche R : recalage complet de la carte, sans la debrancher."""
+        self.commande("r")
 
     def basculer_fige(self):
         self.fige = not self.fige

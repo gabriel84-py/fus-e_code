@@ -15,6 +15,9 @@
 # Touches      : Z = memoriser la position de reference (carte DEBOUT sur la
 #                    table, avant de la poser sur la cale)
 #                X = oublier la reference
+#                R = RECALAGE de la carte sans la debrancher (biais, zero du
+#                    barometre, Kalman) ; la moyenne et la reference repartent
+#                    de zero
 #                F11 = plein ecran oui/non, Echap = quitter
 #
 # Pourquoi la reference (touche Z) : la formule (1) suppose que "debout" veut
@@ -58,6 +61,9 @@ reference = None         # (a_lat1, a_lat2, a_long) moyen, carte debout (touche 
 nb_trames = 0
 t_debut_comptage = time.monotonic()
 cadence = 0.0
+attente_recal = 0.0      # heure (PC) jusqu'a laquelle on attend la reponse "#RECAL"
+message_recal = ""
+t_message_recal = 0.0
 
 
 def virgule(x, n):
@@ -86,9 +92,23 @@ def connecter():
     etat.config(text=cartes.message)
 
 
+def annoncer(texte):
+    global message_recal, t_message_recal
+    message_recal = texte
+    t_message_recal = time.monotonic()
+
+
 def traiter_ligne(ligne):
     """Garde a_lat1, a_lat2, a_long d'une trame complete, ignore le reste."""
-    global nb_trames
+    global nb_trames, attente_recal
+    reponse = cartes.reponse_recalage(ligne)
+    if reponse is not None:
+        attente_recal = 0.0
+        mesures.clear()
+        annoncer(reponse)
+        return
+    if time.monotonic() < attente_recal:
+        return                      # mesures d'avant le recalage : ignorees
     champs = ligne.strip().split(",")
     if len(champs) != NB_COLONNES:
         return
@@ -158,6 +178,20 @@ def oublier_reference(_evenement=None):
     reference = None
 
 
+def touche_r(_evenement=None):
+    """R : recalage complet de la carte ; moyenne et reference repartent de zero."""
+    global attente_recal, reference
+    if _evenement is not None and _evenement.widget is champ_cale:
+        return                      # on tape dans le champ de l'angle
+    if port_serie is None or not cartes.envoyer(port_serie, "r"):
+        annoncer("Carte non connectée : recalage impossible")
+        return
+    attente_recal = time.monotonic() + cartes.ATTENTE_RECAL_S
+    mesures.clear()
+    reference = None
+    annoncer(cartes.MESSAGE_RECAL_EN_COURS)
+
+
 def angle_entre(u, v):
     """Angle (degres) entre deux vecteurs, par le produit scalaire."""
     scalaire = u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
@@ -176,9 +210,11 @@ def afficher():
         nb_trames = 0
         t_debut_comptage = maintenant
 
+    if message_recal and time.monotonic() - t_message_recal < 6.0:
+        etat.config(text=message_recal)
+    else:
+        etat.config(text=cartes.message + "     (R : recalage)")
     if len(mesures) < 5:
-        if port_serie is None:
-            etat.config(text=cartes.message)
         fenetre.after(200, afficher)
         return
 
@@ -246,6 +282,8 @@ fenetre.bind("<z>", memoriser_reference)
 fenetre.bind("<Z>", memoriser_reference)
 fenetre.bind("<x>", oublier_reference)
 fenetre.bind("<X>", oublier_reference)
+fenetre.bind("<r>", touche_r)
+fenetre.bind("<R>", touche_r)
 
 # tailles de police proportionnelles a l'ecran (videoprojecteur)
 h = fenetre.winfo_screenheight()

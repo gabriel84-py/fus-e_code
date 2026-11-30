@@ -19,9 +19,11 @@
 # Trois bips longs = erreur au demarrage : la carte redemarre toute seule.
 #
 # ---- Commandes recues du PC (une ligne de texte, terminee par Entree) ----
-#   r          recalage : biais de l'accelerometre + remise a zero du Kalman
-#              (carte immobile ~0,5 s). Reponse "#RECAL ok ..." ou
-#              "#RECAL bouge ..." si la carte a bouge pendant la mesure.
+#   r          recalage complet, comme au demarrage mais sans debrancher :
+#              biais de l'accelerometre, ZERO DU BAROMETRE (nouvelle pression
+#              de reference) et remise a zero du Kalman (carte immobile ~0,6 s).
+#              Reponse "#RECAL ok ..." ou "#RECAL bouge ..." si la carte a
+#              bouge pendant la mesure (dans ce cas rien n'est change).
 #   gps on     rallume la lecture du GPS        -> "#GPS on"
 #   gps off    coupe la lecture du GPS          -> "#GPS off"
 #   os N       surechantillonnage de la pression, N = 1 2 4 8 16 32
@@ -63,7 +65,7 @@ GPS_TOURS = 10
 
 # Recalage a la demande (commande "r")
 N_RECAL = 300           # mesures de l'accelerometre (~0,4 s)
-N_RECAL_BARO = 5        # mesures du barometre pour le zero du Kalman
+N_RECAL_BARO = 10       # mesures du barometre pour le nouveau zero (~0,2 s)
 SEUIL_IMMOBILE = 0.15   # m/s2 : ecart-type au-dela duquel la carte a bouge
 
 # Modele de bruit du barometre mesure au banc (memoire, partie 2) :
@@ -184,7 +186,7 @@ def recalage():
     biais de l'axe long, on remet h au barometre et v a 0, et on repart avec
     des covariances propres. Le PC attend la reponse avant d'armer.
     """
-    global t_prev_pred_ns, t_prev_upd_ns
+    global t_prev_pred_ns, t_prev_upd_ns, sea_level
     valeurs = []
     for _ in range(N_RECAL):
         try:
@@ -201,13 +203,20 @@ def recalage():
         print("#RECAL bouge ecart_type=%.3f" % ecart)
         bip(1, 0.4)
         return
-    alts = []
+    # nouveau zero du barometre : la pression actuelle devient l'altitude 0,
+    # exactement comme au demarrage (la meteo a pu changer depuis)
+    pressions = []
     for _ in range(N_RECAL_BARO):
         try:
-            alts.append(compute_altitude(sen.baro_pt[0], sea_level))
+            pressions.append(sen.baro_pt[0])
         except Exception:
             pass
-    h0 = sum(alts) / len(alts) if alts else kal.h
+    if pressions:
+        sea_level = sum(pressions) / len(pressions)
+        h0 = 0.0
+    else:
+        h0 = kal.h
+    alts = pressions
     kal.b = moy
     kal.h = h0
     kal.v = 0.0
@@ -220,7 +229,7 @@ def recalage():
     kal.n_rejets = 0
     t_prev_pred_ns = time.monotonic_ns()
     t_prev_upd_ns = t_prev_pred_ns
-    print("#RECAL ok b=%.4f ecart_type=%.4f h=%.3f" % (moy, ecart, h0))
+    print("#RECAL ok b=%.4f ecart_type=%.4f h=%.3f p0=%.2f" % (moy, ecart, h0, sea_level))
     bip(1, 0.08)
 
 

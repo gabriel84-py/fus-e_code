@@ -30,7 +30,7 @@ import serial
 from serial.tools import list_ports
 
 # ---- A REMPLIR : numeros affiches par "python cartes.py" --------------------
-SERIE_CARTE_A = ""    # carte des demos (demo 1, demo 3, bruit, angle)
+SERIE_CARTE_A = "A5E848877053B612"    # carte des demos (demo 1, demo 3, bruit, angle)
 SERIE_CARTE_B = ""    # carte du fil rouge (fausses apogees, derive)
 # ------------------------------------------------------------------------------
 
@@ -94,6 +94,30 @@ def ouvrir(nom):
         message = ("Port " + nom + " impossible à ouvrir : déjà utilisé par "
                    "un autre programme ?")
         return None
+
+
+# ---- recalage de la carte sans la debrancher (touche R des demos) ----------
+# La commande "r" de code.py refait ce que fait le demarrage : biais de
+# l'accelerometre, zero du barometre et remise a zero du Kalman. Pendant
+# ~0,6 s la carte n'envoie plus de mesures, puis elle repond "#RECAL ...".
+ATTENTE_RECAL_S = 3.0      # sans reponse au-dela : code.py pas a jour ?
+MESSAGE_RECAL_EN_COURS = "Recalage de la carte : ne la touchez plus..."
+
+
+def reponse_recalage(ligne):
+    """Message a afficher pour une ligne "#RECAL ..." de la carte, sinon None."""
+    ligne = ligne.strip()
+    if not ligne.startswith("#RECAL"):
+        return None
+    if " ok" in ligne:
+        return "Recalage terminé : biais, zéro du baromètre et Kalman remis à zéro"
+    if "bouge" in ligne:
+        return "La carte a bougé pendant le recalage : R pour recommencer"
+    return "Recalage raté (" + ligne[1:50] + ") : R pour recommencer"
+
+
+def recalage_reussi(ligne):
+    return ligne.strip().startswith("#RECAL") and " ok" in ligne
 
 
 def envoyer(port, commande):

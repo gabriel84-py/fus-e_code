@@ -15,7 +15,9 @@
 #                python bruit_baro.py COM5     (Windows, port impose)
 # Touches      : Espace = PAUSE : tout s'arrete, l'ecran reste tel quel ;
 #                         Espace encore = reprise du direct
-#                R = remettre les ecarts-types a zero
+#                R = RECALAGE de la carte (zero du barometre, biais, Kalman)
+#                    puis ecarts-types et courbe remis a zero : plus besoin
+#                    de debrancher la carte
 #                F11 = plein ecran oui/non, Echap = quitter
 
 import math
@@ -47,6 +49,9 @@ t_dernier_essai = 0.0
 mesures = []             # liste de (t_carte, altitude en cm), 20 dernieres s
 pause = False
 derniere_alt = None      # derniere altitude, pour la difference suivante
+attente_recal = 0.0      # heure (PC) jusqu'a laquelle on attend la reponse "#RECAL"
+message_recal = ""       # message du recalage, affiche quelques secondes
+t_message_recal = 0.0
 
 
 class Statistique:
@@ -105,9 +110,38 @@ def remettre_a_zero(_evenement=None):
     derniere_alt = None
 
 
+def annoncer(texte):
+    global message_recal, t_message_recal
+    message_recal = texte
+    t_message_recal = time.monotonic()
+
+
+def touche_r(_evenement=None):
+    """R : recalage complet de la carte, puis tout repart de zero."""
+    global attente_recal
+    if pause:
+        touche_espace()             # R pendant la pause : on reprend le direct
+    if port_serie is None or not cartes.envoyer(port_serie, "r"):
+        annoncer("Carte non connectée : recalage impossible")
+        return
+    attente_recal = time.monotonic() + cartes.ATTENTE_RECAL_S
+    mesures.clear()
+    remettre_a_zero()
+    annoncer(cartes.MESSAGE_RECAL_EN_COURS)
+
+
 def traiter_ligne(ligne):
     """Ajoute une mesure a la courbe et aux deux ecarts-types."""
-    global derniere_alt, t_premier, t_dernier
+    global derniere_alt, t_premier, t_dernier, attente_recal
+    reponse = cartes.reponse_recalage(ligne)
+    if reponse is not None:
+        attente_recal = 0.0
+        mesures.clear()             # rien d'avant le nouveau zero
+        remettre_a_zero()
+        annoncer(reponse)
+        return
+    if time.monotonic() < attente_recal:
+        return                      # mesures d'avant le recalage : ignorees
     champs = ligne.strip().split(",")
     if len(champs) != NB_COLONNES:
         return
@@ -230,13 +264,15 @@ def dessiner():
         valeur_bruit.config(text=f"différences successives : {chr(963)}d / {RACINE}2 = "
                                  f"{virgule(bruit, 0)} cm")
         bilan.config(text=f"calculés sur {stat_alt.n} mesures ({minutes} min {secondes:02d} s)"
-                          f"     (Espace : pause, R : remise à zéro)")
+                          f"     (Espace : pause, R : recalage)")
     else:
         valeur_naif.config(text="écart-type naïf : ...")
         valeur_bruit.config(text="différences successives : ...")
         bilan.config(text="Posez la carte et ne la touchez plus")
 
-    if port_serie is None:
+    if message_recal and time.monotonic() - t_message_recal < 6.0:
+        message_etat.config(text=message_recal)
+    else:
         message_etat.config(text=cartes.message)
     fenetre.after(40, dessiner)
 
@@ -266,8 +302,8 @@ fenetre.attributes("-fullscreen", True)
 fenetre.bind("<F11>", basculer_plein_ecran)
 fenetre.bind("<Escape>", lambda e: fenetre.destroy())
 fenetre.bind("<space>", touche_espace)
-fenetre.bind("<r>", remettre_a_zero)
-fenetre.bind("<R>", remettre_a_zero)
+fenetre.bind("<r>", touche_r)
+fenetre.bind("<R>", touche_r)
 
 h = fenetre.winfo_screenheight()
 petit = ("Helvetica", h // 45)

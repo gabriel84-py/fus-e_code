@@ -16,6 +16,10 @@
 # Lancement    : python fausses_apogees.py          (port trouve tout seul)
 #                python fausses_apogees.py COM5     (Windows, port impose)
 # Touches      : V = reveler / cacher les compteurs
+#                R puis R (dans les 2 s) = RECALAGE de la carte sans la
+#                    debrancher (zero du barometre, biais, Kalman) et compteurs
+#                    remis a zero. Deux appuis : un R par erreur pendant les
+#                    20 min du fil rouge ne doit pas tout effacer.
 #                Espace = PAUSE : tout s'arrete, l'ecran reste tel quel ;
 #                         Espace encore = reprise
 #                F11 = plein ecran oui/non, Echap = quitter
@@ -32,6 +36,7 @@ CARTE = "B"              # carte du fil rouge (numeros de serie dans cartes.py)
 
 LISTE_N = [3, 5, 10]     # nombres de decroissances testes
 TROU_MAX_S = 1.0         # au-dela, deux mesures ne se suivent pas vraiment
+DOUBLE_R_S = 2.0         # delai pour confirmer le recalage (R puis R)
 
 # position des colonnes dans une trame (meme ordre que le journal SD)
 COL_T, COL_ALT_BARO = 0, 10
@@ -50,6 +55,10 @@ serie = {n: 0 for n in LISTE_N}          # baisses consecutives en cours
 fausses = {n: 0 for n in LISTE_N}        # fausses apogees comptees
 nb_mesures = 0
 duree_s = 0.0            # temps de mesure cumule (sans les pauses ni les trous)
+attente_recal = 0.0      # heure (PC) jusqu'a laquelle on attend la reponse "#RECAL"
+t_premier_r = 0.0
+message_recal = ""
+t_message_recal = 0.0
 
 
 def connecter():
@@ -73,9 +82,32 @@ def repartir_a_zero_les_series():
         serie[n] = 0
 
 
+def annoncer(texte):
+    global message_recal, t_message_recal
+    message_recal = texte
+    t_message_recal = time.monotonic()
+
+
+def tout_remettre_a_zero():
+    global nb_mesures, duree_s
+    repartir_a_zero_les_series()
+    for n in LISTE_N:
+        fausses[n] = 0
+    nb_mesures = 0
+    duree_s = 0.0
+
+
 def traiter_ligne(ligne):
     """Une mesure de plus : fait avancer les trois detecteurs."""
-    global derniere, nb_mesures, duree_s
+    global derniere, nb_mesures, duree_s, attente_recal
+    reponse = cartes.reponse_recalage(ligne)
+    if reponse is not None:
+        attente_recal = 0.0
+        tout_remettre_a_zero()
+        annoncer(reponse)
+        return
+    if time.monotonic() < attente_recal:
+        return                      # mesures d'avant le recalage : ignorees
     champs = ligne.strip().split(",")
     if len(champs) != NB_COLONNES:
         return
@@ -149,10 +181,36 @@ def afficher():
                 compteurs[n].config(text=str(fausses[n]))
         chrono.config(text=f"carte immobile depuis {chrono_texte()}")
         bilan.config(text=f"{nb_mesures} mesures du baromètre     "
-                          f"(V : révéler / cacher, Espace : pause)")
-        if port_serie is None:
-            message_etat.config(text=cartes.message)
+                          f"(V : révéler / cacher, Espace : pause, R R : recalage)")
+    if message_recal and time.monotonic() - t_message_recal < 6.0:
+        message_etat.config(text=message_recal)
+    elif port_serie is None:
+        message_etat.config(text=cartes.message)
+    else:
+        message_etat.config(text=cartes.message)
     fenetre.after(200, afficher)
+
+
+def touche_r(_evenement=None):
+    """R puis R : recalage complet de la carte et compteurs remis a zero."""
+    global t_premier_r, attente_recal, pause, tampon
+    if not demarre:
+        return
+    maintenant = time.monotonic()
+    if maintenant - t_premier_r > DOUBLE_R_S:
+        t_premier_r = maintenant
+        annoncer("Appuie encore sur R dans les 2 s pour recaler la carte et tout remettre à zéro")
+        return
+    t_premier_r = 0.0
+    if pause:
+        pause = False
+        tampon = ""
+    if port_serie is None or not cartes.envoyer(port_serie, "r"):
+        annoncer("Carte non connectée : recalage impossible")
+        return
+    attente_recal = maintenant + cartes.ATTENTE_RECAL_S
+    tout_remettre_a_zero()
+    annoncer(cartes.MESSAGE_RECAL_EN_COURS)
 
 
 def touche_v(_evenement=None):
@@ -199,6 +257,8 @@ fenetre.bind("<Escape>", lambda e: fenetre.destroy())
 fenetre.bind("<space>", touche_espace)
 fenetre.bind("<v>", touche_v)
 fenetre.bind("<V>", touche_v)
+fenetre.bind("<r>", touche_r)
+fenetre.bind("<R>", touche_r)
 fenetre.bind("<Key-1>", lambda e: None if demarre else demarrer(False))
 fenetre.bind("<Key-2>", lambda e: None if demarre else demarrer(True))
 
