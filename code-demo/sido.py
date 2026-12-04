@@ -50,7 +50,7 @@ def lire_port():
         accelong = float(ligne[4])
         tmtn = float(ligne[0])
         texte1.config(text=accelong)
-        t.append(t0-tmtn)
+        t.append(tmtn-t0)
         i += 1
         h.append(accelong*0.5*(t[i]**2))
         courbe.set_data(t, h)
