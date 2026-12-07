@@ -81,6 +81,8 @@ PERIODE_BARO_S = 0.22        # correction barometrique, comme en vol
 FENETRE_IMMOBILE_S = 0.4     # duree de mesure du repos (comme N_RECAL)
 MESURES_IMMOBILE_MIN = 8     # au moins 8 mesures dans cette fenetre
 SEUIL_IMMOBILE = 0.15        # m/s2 : ecart-type de la norme au repos
+G_REPOS = (9.3, 10.3)        # m/s2 : norme plausible au repos ; une acceleration
+                             # reguliere de la main n'est pas prise pour du repos
 ATTENTE_IMMOBILE_MAX_S = 15.0
 TROU_MAX_S = 0.5             # plus de 0,5 s sans mesure : Kalman remis a zero
 DECROCHAGE_M = 2.0           # Kalman a plus de 2 m du barometre lisse : essai annule
@@ -166,6 +168,8 @@ class Demo:
         ecart = math.sqrt(sum((r[1] - moy) ** 2 for r in self.repos) / (n - 1))
         if ecart > SEUIL_IMMOBILE:
             return None
+        if not G_REPOS[0] <= moy <= G_REPOS[1]:
+            return None                  # acceleration reguliere, pas du repos
         h0 = sum(r[2] for r in self.repos) / n
         return moy, h0, ecart
 
@@ -199,6 +203,10 @@ class Demo:
                 self.oublier_carte(cartes.reponse_recalage(texte))
             elif texte.startswith("#RECAL"):
                 self.reponse_recalage(texte, maintenant)
+            elif cartes.recalage_ailleurs(texte):
+                # une autre demo a recale la carte : nouveau zero du
+                # barometre, le filtre repart de la carte au repos
+                self.oublier_carte("Carte recalée par une autre démo : A pour armer à nouveau")
             elif texte.startswith("#ERREUR"):
                 self.avertissement = "Message de la carte : " + texte[1:60]
             return
@@ -216,8 +224,12 @@ class Demo:
             kal_carte = float(champs[COL_Z_KALMAN])
         except ValueError:
             return                       # ligne d'en-tete ou ligne coupee
-        if not all(math.isfinite(x) for x in (t, a1, a2, a3, baro, kal_carte)):
+        if not all(math.isfinite(x) for x in (t, a1, a2, a3, baro)):
             return
+        if not math.isfinite(kal_carte):
+            if self.source == "carte":
+                return                   # le Kalman de la carte est inutilisable
+            kal_carte = 0.0              # colonne inutile avec le Kalman du PC
         self.mesure(t, math.sqrt(a1 * a1 + a2 * a2 + a3 * a3), baro, kal_carte)
 
     def mesure(self, t, norme, baro, kal_carte):
@@ -282,8 +294,13 @@ class Demo:
                 self.avertissement = ""
 
         if self.etat == "armee":
-            if self.reference is None or (self.source == "pc" and self.immobile() is not None):
-                self.reference = h               # le zero suit la carte au repos
+            if self.reference is None:
+                self.reference = h               # le zero : la carte au repos
+            elif self.source == "pc" and self.immobile() is not None and h < self.reference:
+                # carte reposee plus bas : le zero la suit. Jamais vers le
+                # haut : une montee lente et reguliere ressemble a du repos
+                # pour l'accelerometre, le zero ne doit pas monter avec elle
+                self.reference = h
             elif h - self.reference >= MONTEE_MIN:
                 self.etat = "montee"             # "decollage" : detection active
                 self.detecteur.reset()
@@ -674,4 +691,5 @@ class Ecran:
 
 
 if __name__ == "__main__":
-    Ecran(Demo(SOURCE_KALMAN)).lancer()
+    ecran = Ecran(Demo(SOURCE_KALMAN))     # nomme : le lanceur pilote ses touches
+    ecran.lancer()

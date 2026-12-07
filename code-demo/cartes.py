@@ -23,6 +23,14 @@
 #     if nom is None:
 #         print(cartes.message)           # explique pourquoi
 #     port = cartes.ouvrir(nom)           # None si deja ouvert ailleurs
+#
+# MODE LANCEUR : quand une demo est ouverte depuis lanceur.py, c'est le
+# lanceur qui ouvre chaque carte UNE seule fois et qui partage ses lignes
+# entre toutes les demos ouvertes (plusieurs demos sur la carte A en meme
+# temps). Le lanceur remplit alors _partage dans la copie de ce fichier
+# propre a chaque demo : trouver_port() et ouvrir() passent par lui, et
+# ouvrir() rend un "port partage" qui se lit exactement comme un vrai port.
+# Lance seul (python chute-libre.py), rien ne change.
 
 import sys
 
@@ -30,8 +38,8 @@ import serial
 from serial.tools import list_ports
 
 # ---- A REMPLIR : numeros affiches par "python cartes.py" --------------------
-SERIE_CARTE_A = "A5E848877053B612"    # carte des demos (demo 1, demo 3, bruit, angle)
-SERIE_CARTE_B = ""    # carte du fil rouge (fausses apogees, derive)
+SERIE_CARTE_A = "A5E848877053B612"    # carte des demos (chute, angle, bruit, fausses apogees, demo 3)
+SERIE_CARTE_B = "CEA6B6DDA0F00519"    # carte du fil rouge (derive de l'accelerometre)
 # ------------------------------------------------------------------------------
 
 VID_PICO = 0x2E8A     # identifiant USB des cartes Raspberry Pi (Pico 2)
@@ -39,6 +47,15 @@ BAUDS = 115200        # ignore par la console USB du Pico, mais obligatoire
 
 # dernier message d'explication, a afficher a l'ecran si un port manque
 message = "Recherche de la carte..."
+
+# rempli par lanceur.py (voir l'en-tete) ; None quand la demo est lancee seule
+_partage = None
+PREFIXE_PARTAGE = "lanceur:"
+
+# ligne envoyee par le lanceur aux AUTRES demos quand une demo recale la
+# carte (commande "r") : leur mesure a un trou et le barometre un nouveau
+# zero, mais leurs compteurs ne sont pas effaces
+LIGNE_RECAL_AILLEURS = "#LANCEUR recalage demande par une autre demo"
 
 
 def lister():
@@ -54,6 +71,9 @@ def trouver_port(carte):
     Un port donne en argument (python chute-libre.py COM5) passe avant tout.
     """
     global message
+    if _partage is not None:
+        nom, message = _partage.trouver(carte)
+        return nom
     if len(sys.argv) > 1:
         message = ""
         return sys.argv[1]
@@ -85,6 +105,9 @@ def trouver_port(carte):
 def ouvrir(nom):
     """Ouvre le port en exclusif, ou None (voir cartes.message)."""
     global message
+    if _partage is not None and str(nom).startswith(PREFIXE_PARTAGE):
+        port, message = _partage.abonner(str(nom)[len(PREFIXE_PARTAGE):])
+        return port
     try:
         port = serial.Serial(nom, BAUDS, timeout=0, exclusive=True)
         port.reset_input_buffer()
@@ -120,12 +143,17 @@ def recalage_reussi(ligne):
     return ligne.strip().startswith("#RECAL") and " ok" in ligne
 
 
+def recalage_ailleurs(ligne):
+    """True si une AUTRE demo vient de recaler la carte (mode lanceur)."""
+    return ligne.strip().startswith(LIGNE_RECAL_AILLEURS)
+
+
 def envoyer(port, commande):
     """Envoie une commande texte a la carte (voir l'en-tete de code.py)."""
     try:
         port.write((commande + "\n").encode("ascii"))
         return True
-    except (serial.SerialException, OSError):
+    except (serial.SerialException, OSError, ValueError, AttributeError):
         return False
 
 

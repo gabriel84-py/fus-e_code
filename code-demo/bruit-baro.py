@@ -33,6 +33,7 @@ CARTE = "A"              # carte des demos (numeros de serie dans cartes.py)
 
 FENETRE_S = 10.0         # duree affichee a l'ecran (s)
 ZOOM_CM = 100            # echelle verticale : +- 100 cm autour de la moyenne
+TROU_S = 0.5             # plus de 0,5 s sans mesure : pas de difference a cheval
 
 # position des colonnes dans une trame (meme ordre que le journal SD)
 COL_T, COL_ALT_BARO = 0, 10
@@ -140,6 +141,13 @@ def traiter_ligne(ligne):
         remettre_a_zero()
         annoncer(reponse)
         return
+    if cartes.recalage_ailleurs(ligne):
+        # une autre demo a recale la carte : nouveau zero du barometre,
+        # les ecarts-types d'avant ne valent plus rien
+        mesures.clear()
+        remettre_a_zero()
+        annoncer("Carte recalée par une autre démo : écarts-types remis à zéro")
+        return
     if time.monotonic() < attente_recal:
         return                      # mesures d'avant le recalage : ignorees
     champs = ligne.strip().split(",")
@@ -150,6 +158,16 @@ def traiter_ligne(ligne):
         alt_cm = 100.0 * float(champs[COL_ALT_BARO])
     except ValueError:
         return                      # ligne d'en-tete ou message de la carte
+    if not (math.isfinite(t) and math.isfinite(alt_cm)):
+        return                      # valeur abimee : ignoree
+    if mesures and t < mesures[-1][0] - 0.5:
+        # la carte a redemarre (nouveau zero du barometre) : tout repart
+        mesures.clear()
+        remettre_a_zero()
+    elif mesures and t <= mesures[-1][0]:
+        return                      # mesure en double
+    elif mesures and t - mesures[-1][0] > TROU_S:
+        derniere_alt = None         # trou : pas de difference a cheval dessus
     mesures.append((t, alt_cm))
     while mesures and mesures[0][0] < t - 2 * FENETRE_S:
         mesures.pop(0)
@@ -165,7 +183,7 @@ def traiter_ligne(ligne):
 
 def lire_port():
     """Appelee toutes les 10 ms : vide ce que la carte a envoye."""
-    global port_serie, tampon
+    global port_serie, tampon, derniere_alt
     if port_serie is None:
         connecter()
     else:
@@ -184,6 +202,8 @@ def lire_port():
                         traiter_ligne(ligne)
         except (serial.SerialException, OSError):
             port_serie = None
+            tampon = ""
+            derniere_alt = None             # pas de difference a cheval sur le trou
             cartes.message = "Carte débranchée, en attente..."
             message_etat.config(text=cartes.message)
     fenetre.after(10, lire_port)

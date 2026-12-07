@@ -24,6 +24,7 @@
 #                         Espace encore = reprise
 #                F11 = plein ecran oui/non, Echap = quitter
 
+import math
 import sys
 import time
 import tkinter as tk
@@ -32,7 +33,7 @@ import serial
 
 import cartes                           # choix de la carte A ou B, port exclusif
 
-CARTE = "B"              # carte du fil rouge (numeros de serie dans cartes.py)
+CARTE = "A"              # carte des demos, posee immobile (numeros dans cartes.py)
 
 LISTE_N = [3, 5, 10]     # nombres de decroissances testes
 TROU_MAX_S = 1.0         # au-dela, deux mesures ne se suivent pas vraiment
@@ -106,6 +107,12 @@ def traiter_ligne(ligne):
         tout_remettre_a_zero()
         annoncer(reponse)
         return
+    if cartes.recalage_ailleurs(ligne):
+        # une autre demo a recale la carte : nouveau zero du barometre. On
+        # ne compare pas a travers ce saut, mais les compteurs sont gardes.
+        repartir_a_zero_les_series()
+        annoncer("Carte recalée par une autre démo : compteurs conservés")
+        return
     if time.monotonic() < attente_recal:
         return                      # mesures d'avant le recalage : ignorees
     champs = ligne.strip().split(",")
@@ -116,6 +123,8 @@ def traiter_ligne(ligne):
         alt = float(champs[COL_ALT_BARO])
     except ValueError:
         return                      # ligne d'en-tete ou message de la carte
+    if not (math.isfinite(t) and math.isfinite(alt)):
+        return                      # valeur abimee : ignoree
 
     nb_mesures += 1
     if derniere is not None:
@@ -156,6 +165,7 @@ def lire_port():
                         traiter_ligne(ligne)
         except (serial.SerialException, OSError):
             port_serie = None
+            tampon = ""
             repartir_a_zero_les_series()
             cartes.message = "Carte débranchée, en attente..."
             message_etat.config(text=cartes.message)
@@ -235,10 +245,17 @@ def touche_espace(_evenement=None):
 def demarrer(avec_caches):
     """Ecran de depart : on choisit si les compteurs sont caches."""
     global caches, demarre
+    global tampon
+    if demarre:
+        return
     caches = avec_caches
     demarre = True
+    tampon = ""
     if port_serie is not None:
-        port_serie.reset_input_buffer()
+        try:
+            port_serie.reset_input_buffer()     # rien d'avant le choix
+        except (serial.SerialException, OSError):
+            pass                                # lire_port verra la carte perdue
     choix.pack_forget()
     ecran.pack(fill="both", expand=True)
 

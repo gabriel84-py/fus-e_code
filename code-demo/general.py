@@ -1490,5 +1490,5 @@ class Application:
 
 if __name__ == "__main__":
     racine = tk.Tk()
-    Application(racine)
+    application = Application(racine)     # nommee : le lanceur pilote la touche R
     racine.mainloop()

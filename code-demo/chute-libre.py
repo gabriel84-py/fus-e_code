@@ -132,6 +132,14 @@ def traiter_ligne(ligne):
         a3 = float(champs[COL_ALONG])
     except ValueError:
         return                      # ligne d'en-tete ou message de la carte
+    if not all(math.isfinite(v) for v in (t, a1, a2, a3)):
+        return                      # valeur abimee : ignoree
+    if mesures and t < mesures[-1][0] - 0.5:
+        # l'horloge de la carte est repartie de 0 : elle a redemarre
+        mesures.clear()
+        relancer()
+    elif mesures and t <= mesures[-1][0]:
+        return                      # mesure en double
     norme = math.sqrt(a1 ** 2 + a2 ** 2 + a3 ** 2)
     precedente = mesures[-1] if mesures else None
     mesures.append((t, a3, norme))
@@ -150,7 +158,10 @@ def traiter_ligne(ligne):
         else:
             compteur = 0
     elif etat == "chute":
-        if norme >= SEUIL_CHUTE:
+        if precedente is None:
+            etat = "direct"         # plus de mesure d'avant : on repart
+            compteur = 0
+        elif norme >= SEUIL_CHUTE:
             t_fin = instant_croisement(precedente[0], precedente[2], t, norme)
             compteur = 0
             if t_fin - t_debut >= DUREE_MIN:
@@ -187,6 +198,9 @@ def lire_port():
                     traiter_ligne(ligne)
         except (serial.SerialException, OSError):
             port_serie = None
+            tampon = ""
+            mesures.clear()                 # la carte a peut-etre redemarre
+            relancer()
             cartes.message = "Carte débranchée, en attente..."
             message_etat.config(text=cartes.message)
     fenetre.after(10, lire_port)

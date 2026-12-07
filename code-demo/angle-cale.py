@@ -119,6 +119,12 @@ def traiter_ligne(ligne):
         a3 = float(champs[COL_ALONG])
     except ValueError:
         return                      # ligne d'en-tete ou message de la carte
+    if not all(math.isfinite(v) for v in (t, a1, a2, a3)):
+        return                      # valeur abimee : ignoree
+    if mesures and t < mesures[-1][0] - 0.5:
+        mesures.clear()             # la carte a redemarre : on repart propre
+    elif mesures and t <= mesures[-1][0]:
+        return                      # mesure en double
     mesures.append((t, a1, a2, a3))
     nb_trames += 1
     # on ne garde que la derniere seconde de mesures
@@ -142,6 +148,7 @@ def lire_port():
                     traiter_ligne(ligne)
         except (serial.SerialException, OSError):
             port_serie = None               # cable debranche : on reessaie
+            tampon = ""
             mesures.clear()
             cartes.message = "Carte débranchée, en attente..."
             etat.config(text=cartes.message)
@@ -150,9 +157,10 @@ def lire_port():
 
 def lire_angle_cale():
     try:
-        return float(champ_cale.get().replace(",", "."))
+        x = float(champ_cale.get().replace(",", "."))
     except ValueError:
         return None
+    return x if math.isfinite(x) else None
 
 
 def moyenne_axes():
@@ -193,10 +201,15 @@ def touche_r(_evenement=None):
 
 
 def angle_entre(u, v):
-    """Angle (degres) entre deux vecteurs, par le produit scalaire."""
+    """Angle (degres) entre deux vecteurs, par le produit scalaire.
+
+    None si l'un des deux vecteurs est nul (carte en chute libre...).
+    """
     scalaire = u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
     nu = math.sqrt(u[0] ** 2 + u[1] ** 2 + u[2] ** 2)
     nv = math.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2)
+    if nu * nv < 1e-6:
+        return None
     c = max(-1.0, min(1.0, scalaire / (nu * nv)))
     return math.degrees(math.acos(c))
 
@@ -256,8 +269,11 @@ def afficher():
         texte_reference.config(text="Z : mémoriser la carte debout comme référence")
     else:
         angle_ref = angle_entre(reference, (a1, a2, a3))
-        texte = f"par rapport à la référence debout : {virgule(angle_ref, 1)}°"
-        if angle_cale is not None:
+        if angle_ref is None:
+            texte = "par rapport à la référence debout : impossible (accélération nulle)"
+        else:
+            texte = f"par rapport à la référence debout : {virgule(angle_ref, 1)}°"
+        if angle_cale is not None and angle_ref is not None:
             texte += f"   (écart avec la cale : {virgule(angle_ref - angle_cale, 1)}°)"
         texte_reference.config(text=texte + "     X : oublier")
 

@@ -1,0 +1,15 @@
+19:19:10 lanceur démarré, dossier /Users/gabrieljeanvermeille/PycharmProjects/couillonne-de-la-lune/code-demo
+19:19:10 carte B : Carte B non trouvée : branche son câble USB
+19:19:10 carte A : Carte A non trouvée : branche son câble USB
+19:20:02 carte B : Carte B connectée sur /dev/cu.usbmodem101
+19:20:08 carte A : Carte A connectée sur /dev/cu.usbmodem1101
+19:20:21 lancement de la vidéo /Users/gabrieljeanvermeille/PycharmProjects/couillonne-de-la-lune/LUNATIK_telemetrie_sobre_4K.mp4
+19:20:21 lanceur : Vidéo lancée
+19:21:18 lancement de la vidéo /Users/gabrieljeanvermeille/PycharmProjects/couillonne-de-la-lune/LUNATIK_telemetrie_sobre_4K.mp4
+19:21:18 lanceur : Vidéo lancée
+19:21:29 ouverture de derive-biais.py
+19:21:44 lanceur : dérive de l'accéléromètre : la mesure continue derrière
+19:21:55 lanceur : dérive de l'accéléromètre : la mesure continue derrière
+19:21:59 lanceur : dérive de l'accéléromètre : la mesure continue derrière
+19:22:05 lanceur : dérive de l'accéléromètre : la mesure continue derrière
+19:22:08 lanceur : dérive de l'accéléromètre : la mesure continue derrière
